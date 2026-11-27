@@ -28,7 +28,7 @@ vm.runInContext(`
         circuit: null, readonly: false,
         circuitOverlay: new CircuitOverlay(app),
         simulationOverlay: { setLabel() {} },
-        monitorOverlay: { switchContext() {}, clearSaved() {}, refresh() {} },
+        monitorOverlay: new MonitorOverlay(app),
         pinsOverlay: { refresh() {} },
         markSimulationRecompiled() {},
         setCircuit(c) { app.grid.circuit = c; app.grid.circuitOverlay.setLabel(c.label); app.grid.circuitOverlay.setInstanceId(null); },

@@ -343,9 +343,12 @@ class Circuits {
             if (circuit.lid === lid) {
                 const s = circuit.serialize();
                 s.lid = null;
+                Circuits.#stripViewState(s);
                 circuits.push(s);
             } else if (depLids.has(circuit.lid)) {
-                circuits.push(circuit.serialize());
+                const s = circuit.serialize();
+                Circuits.#stripViewState(s);
+                circuits.push(s);
             }
         }
         const libraries = {};
@@ -389,6 +392,14 @@ class Circuits {
         if (!this.#circuits[this.#currentCircuit]) {
             this.#selectFallbackCircuit();
         }
+    }
+
+    // Removes monitor/pin view state from a serialized circuit (library exports must not carry it).
+    static #stripViewState(serialized) {
+        assert.object(serialized);
+        delete serialized.pins;
+        delete serialized.simPins;
+        delete serialized.simMonitors;
     }
 
     // Serializes loaded circuits for saving to file.

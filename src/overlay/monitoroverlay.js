@@ -1,103 +1,123 @@
 "use strict";
 
-// Overlay section displaying live probe values from the active simulation.
+// Overlay section displaying live probe values from the active simulation. Monitored probes are owned by the
+// root circuit of the current simulation (Simulation.rootCircuit.simMonitors), so each simulation has its own
+// list and it survives simulation stop/start and save/load. Entries are { circuitUid, gid, instanceId }.
 class MonitorOverlay extends Overlay {
     static #MSG_UNNAMED_PROBE = 'Cannot monitor unnamed probe, please set a name';
-    #monitor = [];
-    #monitorsBySimUid = new Map();
+    static #MSG_NO_SIMULATION = 'Monitoring probes requires a running simulation';
     #lastHtml = undefined;
     #cachedHtml = null;
 
-    // Adds/removes a probe from the monitor list.
+    // Adds/removes the given probe from the current simulation's monitor list.
     toggleProbe(probe) {
         assert.class(Probe, probe);
+        const sim = this.app.simulations.current;
+        if (!sim) {
+            this.app.showNotice(MonitorOverlay.#MSG_NO_SIMULATION);
+            return;
+        }
         if (!probe.name) {
             this.app.showNotice(MonitorOverlay.#MSG_UNNAMED_PROBE);
             return;
         }
-        const probeName = probe.instanceId != null && probe.instanceId !== 0
-            ? `${probe.name}@${probe.instanceId}` : probe.name;
-        const idx = this.#monitor.findIndex(m => m.probeName === probeName);
+        const circuit = this.#circuitOf(probe);
+        if (!circuit) return;
+        // the hovered probe belongs to the attached instance; probes of other circuits fall back to their first instance
+        const instanceId = sim.instances[sim.instanceId]?.circuit === circuit
+            ? sim.instanceId
+            : sim.instances.findIndex((i) => i && i.circuit === circuit);
+        if (instanceId < 0) return;
+        const list = sim.rootCircuit.simMonitors;
+        const idx = list.findIndex((m) => m.circuitUid === circuit.uid && m.gid === probe.gid && m.instanceId === instanceId);
         if (idx >= 0) {
-            this.#monitor.splice(idx, 1);
+            list.splice(idx, 1);
         } else {
-            this.#monitor.push({ probeName, probe });
+            list.push({ circuitUid: circuit.uid, gid: probe.gid, instanceId });
         }
+        this.app.haveChanges = true;
     }
 
-    // Adds all instances of the named probe to the list.
+    // Returns the circuit that contains the given item, or null. Items have no back-reference to their
+    // circuit, so the grid circuit is only correct when the item is actually displayed on the grid.
+    #circuitOf(item) {
+        assert.class(GridItem, item);
+        const gridCircuit = item.grid?.circuit;
+        if (gridCircuit && gridCircuit.itemByGID(item.gid) === item) return gridCircuit;
+        for (const circuit of Object.values(this.app.circuits.all)) {
+            if (circuit.itemByGID(item.gid) === item) return circuit;
+        }
+        return null;
+    }
+
+    // Adds all instances of the named probe in the current simulation to the list.
     addProbesByName(probeName) {
         assert.string(probeName);
+        const sim = this.app.simulations.current;
+        if (!sim) {
+            this.app.showNotice(MonitorOverlay.#MSG_NO_SIMULATION);
+            return;
+        }
         if (!probeName) {
             this.app.showNotice(MonitorOverlay.#MSG_UNNAMED_PROBE);
             return;
         }
-        const items = this.#probeInstances(probeName) ?? [];
-        const existing = new Set(this.#monitor.map(m => m.probeName));
-        this.#monitor.push(...items.filter(item => !existing.has(item.probeName)));
-    }
-
-    // Saves the monitor for oldUid and restores the saved monitor for newUid (or empty if none).
-    switchContext(oldUid, newUid) {
-        assert.string(oldUid, true);
-        assert.string(newUid, true);
-        if (oldUid !== null) this.#monitorsBySimUid.set(oldUid, this.#monitor);
-        this.#monitor = (newUid !== null ? this.#monitorsBySimUid.get(newUid) : null) ?? [];
-    }
-
-    // Removes saved monitor state for a deleted simulation.
-    clearSaved(uid) {
-        assert.string(uid);
-        this.#monitorsBySimUid.delete(uid);
-    }
-
-    // Re-resolves probe references after a simulation recompile. Called by Grid.markSimulationRecompiled().
-    refresh() {
-        if (this.#monitor.length === 0) return;
-        if (!this.app.simulations.current) {
-            this.#monitor = [];
-        } else {
-            this.#monitor = this.#monitor
-                .map(({ probeName }) => ({ probeName, probe: this.#findProbeByDisplayName(probeName) }))
-                .filter(({ probe }) => probe !== null);
-        }
-    }
-
-    // Returns all probe instances matching the given base name across all circuit instances.
-    // Each entry has { probeName, probe } where probeName includes the @instanceId suffix when non-root.
-    #probeInstances(baseName) {
-        if (!this.app.simulations.current) return [];
-        const instances = this.app.simulations.current.instances;
-        const result = [];
-        for (const [instanceId, { circuit }] of instances.entries()) {
-            const probe = circuit.items.find(i => i instanceof Probe && i.name === baseName);
-            if (probe) {
-                const probeName = instanceId !== 0 ? `${baseName}@${instanceId}` : baseName;
-                result.push({ probeName, probe });
+        const list = sim.rootCircuit.simMonitors;
+        const known = new Set(list.map((m) => m.circuitUid + ':' + m.gid + ':' + m.instanceId));
+        for (const [ instanceId, { circuit } ] of sim.instances.entries()) {
+            const probe = circuit.items.find((i) => i instanceof Probe && i.name === probeName);
+            if (probe && !known.has(circuit.uid + ':' + probe.gid + ':' + instanceId)) {
+                list.push({ circuitUid: circuit.uid, gid: probe.gid, instanceId });
             }
         }
-        return result;
+        this.app.haveChanges = true;
     }
 
-    // Resolves a probe display name (e.g. "myprobe@3") back to its Probe instance, or null if not found.
-    #findProbeByDisplayName(displayName) {
-        assert.string(displayName);
-        if (!this.app.simulations.current) return null;
-        const atIdx = displayName.lastIndexOf('@');
-        const baseName = atIdx >= 0 ? displayName.slice(0, atIdx) : displayName;
-        const instanceId = atIdx >= 0 ? Number(displayName.slice(atIdx + 1)) : 0;
-        const instance = this.app.simulations.current.instances[instanceId];
-        if (!instance) return null;
-        return instance.circuit.items.find(i => i instanceof Probe && i.name === baseName) ?? null;
+    // Re-validates instance ids and drops entries whose probe is gone for the CURRENT simulation. Other
+    // simulations keep their entries until they become current again.
+    refresh() {
+        const sim = this.app.simulations.current;
+        if (!sim) return;
+        const root = sim.rootCircuit;
+        root.simMonitors = root.simMonitors.filter((entry) => {
+            const resolved = this.#resolve(entry, sim);
+            if (resolved === null) return false;
+            entry.instanceId = resolved.instanceId;
+            return true;
+        });
+    }
+
+    // Resolves a monitor entry of the given simulation to { probe, instanceId, displayName } or null.
+    // Does not modify the entry.
+    #resolve(entry, sim) {
+        if (!sim) return null;
+        const circuit = this.app.circuits.byUID(entry.circuitUid);
+        const probe = circuit?.itemByGID(entry.gid);
+        if (!probe || !(probe instanceof Probe) || !probe.name) return null;
+        let instanceId = entry.instanceId;
+        if (sim.instances[instanceId]?.circuit !== circuit) {
+            instanceId = sim.instances.findIndex((i) => i && i.circuit === circuit); // stale instance hint: fall back to first matching instance
+            if (instanceId < 0) return null;
+        }
+        return { probe, instanceId, displayName: instanceId !== 0 ? `${probe.name}@${instanceId}` : probe.name };
     }
 
     #buildHtml() {
-        if (this.#monitor.length === 0) return '';
         const sim = this.app.simulations.current;
-        return '<div class="info-section">Monitor</div>' +
-            this.#monitor.map(({ probeName, probe }) =>
-                `<div class="info-details">${probeName}: ${sim ? Probe.getDisplayValue(sim.engine, probeName, probe.displayFormat) : '~'}</div>`
-            ).join('');
+        if (!sim) return '';
+        // drop entries whose probe is gone and refresh stale instance hints while building the rows
+        const rows = [];
+        const kept = [];
+        for (const entry of sim.rootCircuit.simMonitors) {
+            const resolved = this.#resolve(entry, sim);
+            if (resolved === null) continue;
+            entry.instanceId = resolved.instanceId;
+            kept.push(entry);
+            rows.push(`<div class="info-details">${escapeHTML(resolved.displayName)}: ${Probe.getDisplayValue(sim.engine, resolved.displayName, resolved.probe.displayFormat)}</div>`);
+        }
+        sim.rootCircuit.simMonitors = kept;
+        if (rows.length === 0) return '';
+        return '<div class="info-section">Monitor</div>' + rows.join('');
     }
 
     dirty() {

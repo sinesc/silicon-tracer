@@ -43,6 +43,27 @@ test("group annotation on save", () => {
     assert(wireWidth === 60, `wire round-trips unchanged, got ${wireWidth}`);
 });
 
+test("pin/monitor state round trip", () => {
+    const r = c._pinMonitorRoundTrip();
+    assert(r.serialized.pins.length === 1 && r.serialized.pins[0] === r.gateGid, 'global pin stored as item gid');
+    assert(r.serialized.simPins.length === 1 && r.serialized.simPins[0].gid === r.probeGid && r.serialized.simPins[0].instanceId === 3, 'simulation pin stored with circuit uid, gid and instance id');
+    assert(r.serialized.simMonitors.length === 1 && r.serialized.simMonitors[0].gid === r.probeGid && r.serialized.simMonitors[0].instanceId === 0, 'monitored probe stored as item gid');
+    assert(r.pins.length === 1 && r.pins[0] === r.restoredGateGid, `global pin restored, got ${JSON.stringify(r.pins)}`);
+    assert(r.simPins.length === 1 && r.simPins[0].gid === r.restoredProbeGid && r.simPins[0].instanceId === 3, `simulation pin restored, got ${JSON.stringify(r.simPins)}`);
+    assert(r.simMonitors.length === 1 && r.simMonitors[0].gid === r.restoredProbeGid, `monitor entry restored, got ${JSON.stringify(r.simMonitors)}`);
+    assert(r.restoredGateGid === r.gateGid && r.restoredProbeGid === r.probeGid, 'item gids survive save/load');
+    assert(r.emptyHasStateKeys.length === 0, `empty state keys are omitted, found ${r.emptyHasStateKeys.join(', ')}`);
+});
+
+test("persistent item gid", () => {
+    const adoption = c._gidAdoption();
+    assert(adoption.adopted === 'g12345', `file gid adopted, got ${adoption.adopted}`);
+    assert(adoption.fresh === 'g12346', `readable gid counter advanced past the loaded gid, got ${adoption.fresh}`);
+    const reset = c._gidReset();
+    assert(reset.beforeReset === reset.a && reset.a === 'g0d0a', 'both unserialized items adopt the file gid');
+    assert(reset.afterReset !== reset.beforeReset, 'resetGID assigns a fresh gid (paste must not duplicate gids)');
+});
+
 test("parts overlay counting", () => {
     const parts = new Map(c._countPartsFixture());
     assert(parts.get('AND (3)') === 3, `2x own gate + 1x from non-exported sub-circuit, got ${parts.get('AND (3)')}`);

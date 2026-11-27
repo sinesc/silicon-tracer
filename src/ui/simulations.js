@@ -41,7 +41,7 @@ class Simulations {
         assert.class(Circuit, circuit, true);
         assert.bool(create);
         assert.bool(attach);
-        const oldUid = this.#currentSimulation;
+        const previousUid = this.#currentSimulation;
         let simulation;
         if (circuit && this.#simulations[circuit.uid]) {
             this.#currentSimulation = circuit.uid;
@@ -55,11 +55,13 @@ class Simulations {
             this.#currentSimulation = null;
             simulation = null;
         }
-        if (oldUid !== this.#currentSimulation) {
-            this.#app.grid.monitorOverlay.switchContext(oldUid, this.#currentSimulation);
-        }
         if (simulation && attach) {
             simulation.attach();
+        }
+        if (previousUid !== this.#currentSimulation) {
+            // re-validate instance ids of the newly current simulation's monitor/pin state
+            this.#app.grid.monitorOverlay.refresh();
+            this.#app.grid.pinsOverlay.refresh();
         }
         return simulation;
     }
@@ -75,7 +77,6 @@ class Simulations {
     delete(circuit) {
         assert.class(Circuit, circuit);
         delete this.#simulations[circuit.uid];
-        this.#app.grid.monitorOverlay.clearSaved(circuit.uid);
         if (circuit.uid === this.#currentSimulation) {
             this.#app.grid.simulationOverlay.setLabel(null);
             this.#app.grid.circuit.detachSimulation();
@@ -124,6 +125,11 @@ Simulations.Simulation = class {
     // Returns the UID of the root circuit/simulation.
     get uid() {
         return this.#circuit.uid;
+    }
+
+    // Returns the root circuit this simulation is built from. Monitor and simulation-scoped pin state is owned by it.
+    get rootCircuit() {
+        return this.#circuit;
     }
 
     // Returns the label of the root circuit/simulation.

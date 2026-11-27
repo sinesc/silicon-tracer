@@ -356,6 +356,7 @@ class Action {
         const serialized = JSON.parse(await navigator.clipboard.readText());
         const items = serialized.map((item) => GridItem.unserialize(app, item));
         for (const item of items) {
+            GridItem.resetGID(item); // pasted copies must not share the gid of their source
             item.x += 2 * Grid.SPACING;
             item.y += 2 * Grid.SPACING;
         }

@@ -1103,6 +1103,17 @@ body.dragging-from-toolbar .toolbar > .toolbar-trash-zone::before {
 .pin-item:hover {
     color: color-mix(in srgb, var(--text-color) 70%, transparent);
 }
+/* simulation-only pin (no global pin): dimmer and not unpinnable */
+.pin-item.pin-sim-only {
+    color: color-mix(in srgb, var(--text-color) 30%, transparent);
+}
+.pin-item.pin-sim-only:hover {
+    color: color-mix(in srgb, var(--text-color) 45%, transparent);
+}
+.pin-item.pin-sim-only .pin-unpin,
+.pin-item.pin-sim-only:hover .pin-unpin {
+    display: none;
+}
 .pin-item .pin-context {
     font-weight: normal;
     color: color-mix(in srgb, var(--text-color) 30%, transparent);

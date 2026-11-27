@@ -159,6 +159,14 @@ vm.runInContext(`
         };
     }
 
+    // Uint8Array.prototype.toHex is a browser/newer-V8 feature (used by Memory.serialize); provide it for
+    // Node versions that lack it so circuits with memories can be serialized headlessly.
+    if (!Uint8Array.prototype.toHex) {
+        Uint8Array.prototype.toHex = function toHex() {
+            return [...this].map((b) => b.toString(16).padStart(2, '0')).join('');
+        };
+    }
+
     function declareMemory(sim, memType, addressWidth, dataWidth, initialData, suffix, writeBeforeRead = true) {
         return sim.declareMemory(memType, addressWidth, dataWidth, Uint8Array.fromHex(initialData), suffix, writeBeforeRead);
     }
@@ -190,6 +198,83 @@ vm.runInContext(`
             wireWidth: items.find((i) => i instanceof Wire).width,
             itemCount: items.length,
         };
+    }
+
+    // Builds a circuit with a gate, a wire and a named probe, fills global pins, simulation pins and
+    // monitored probes, serializes it and round-trips the result through Circuits.unserialize. Returns
+    // plain (realm-independent) data plus the gids the entries refer to.
+    function _pinMonitorRoundTrip() {
+        const app = new Application();
+        const circuit = app.circuits.current;
+        circuit.clearItems();
+        const gate = new Gate(app, 100, 100, 0, 'and', 2);
+        const wire = new Wire(app, 140, 200, 60, 'h');
+        const probe = new Probe(app, 300, 100, 0, 'watch');
+        circuit.addItem(gate);
+        circuit.addItem(wire);
+        circuit.addItem(probe);
+        circuit.pins = [ gate.gid ];
+        circuit.simPins = [ { circuitUid: circuit.uid, gid: probe.gid, instanceId: 3 } ];
+        circuit.simMonitors = [ { circuitUid: circuit.uid, gid: probe.gid, instanceId: 0 } ];
+        const serialized = JSON.parse(JSON.stringify(circuit.serialize()));
+        const app2 = new Application();
+        app2.circuits.unserialize({ circuits: [ serialized ], currentUID: circuit.uid }, null, false, []);
+        const restored = app2.circuits.byUID(circuit.uid);
+        const items = [ ...restored.items ];
+        const emptySerialized = JSON.parse(JSON.stringify(new Circuit(app2, 'empty').serialize()));
+        return {
+            serialized,
+            pins: JSON.parse(JSON.stringify(restored.pins)),
+            simPins: JSON.parse(JSON.stringify(restored.simPins)),
+            simMonitors: JSON.parse(JSON.stringify(restored.simMonitors)),
+            gateGid: gate.gid,
+            probeGid: probe.gid,
+            restoredGateGid: items.find((i) => i instanceof Gate).gid,
+            restoredProbeGid: items.find((i) => i instanceof Probe).gid,
+            emptyHasStateKeys: [ 'pins', 'simPins', 'simMonitors' ].filter((k) => k in emptySerialized),
+        };
+    }
+
+    // Unserializes an item carrying a readable debug gid ('g12345') in readable-gid mode and creates a
+    // fresh item afterwards. The adopted gid must survive and the generator counter must have advanced.
+    function _gidAdoption() {
+        const app = new Application();
+        app.config.debugCompileComments = true;
+        const item = GridItem.unserialize(app, { '#c': 'Gate', '#a': [ 100, 100, 0, 'and', 2 ], gid: 'g12345' }, [], null, []);
+        const fresh = new Gate(app, 200, 200, 0, 'and', 2);
+        return { adopted: item.gid, fresh: fresh.gid };
+    }
+
+    // Unserializes the same raw item twice (both adopting the file gid) and resets the gid of the second
+    // one, as paste does. Returns both gids.
+    function _gidReset() {
+        const app = new Application();
+        const raw = { '#c': 'Gate', '#a': [ 100, 100, 0, 'and', 2 ], gid: 'g0d0a' };
+        const a = GridItem.unserialize(app, raw, [], null, []);
+        const b = GridItem.unserialize(app, raw, [], null, []);
+        const beforeReset = b.gid;
+        GridItem.resetGID(b);
+        return { a: a.gid, beforeReset, afterReset: b.gid };
+    }
+
+    // Round-trips a whole .stc file through Circuit.unserialize/Circuit.serialize so that every item gains
+    // a persistent gid. Returns a plain JSON content object (circuit order and top-level keys are kept).
+    function _stampGids(text) {
+        const content = JSON.parse(text.replace(/^loadFiles\\.push\\(\\s*(.+)\\)\\s*$/s, '$1'));
+        const app = new Application();
+        app.circuits.unserialize(content, null, false, []);
+        const circuits = content.circuits.map((raw) => app.circuits.byUID(raw.uid)).filter((c) => c !== null).map((c) => c.serialize());
+        const stamped = JSON.parse(JSON.stringify({
+            version: content.version ?? 4,
+            label: content.label ?? null,
+            currentUID: content.currentUID ?? null,
+            circuits,
+            libraries: content.libraries ?? {},
+        }));
+        if (Array.isArray(content.toolbar)) {
+            stamped.toolbar = content.toolbar;
+        }
+        return stamped;
     }
 
     // Builds a circuit with counted parts, excluded items, an exported custom component and

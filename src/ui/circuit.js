@@ -30,6 +30,9 @@ class Circuit {
     gridConfig;
     portConfig;
     visibleInLib;
+    pins = [];        // global pins: gids of items of THIS circuit pinned while no simulation is attached
+    simPins = [];     // pins created while this circuit is a simulation root: { circuitUid, gid, instanceId }
+    simMonitors = []; // monitored probes while this circuit is a simulation root: { circuitUid, gid, instanceId }
     undoStack = new UndoStack();
 
     #app;
@@ -234,7 +237,11 @@ class Circuit {
                 return a['#c'] === 'Wire' ? -1 : (b['#c'] === 'Wire' ? 1 : compare(a['#c'], b['#c']));
             }
         });
-        return { label: this.label, description: this.description, uid: this.uid, data, gridConfig: this.gridConfig, portConfig: this.portConfig, lid: this.#lid, visibleInLib: this.visibleInLib, exportName: this.exportName };
+        const result = { label: this.label, description: this.description, uid: this.uid, data, gridConfig: this.gridConfig, portConfig: this.portConfig, lid: this.#lid, visibleInLib: this.visibleInLib, exportName: this.exportName };
+        if (this.pins.length > 0) result.pins = [...this.pins];
+        if (this.simPins.length > 0) result.simPins = this.simPins.map((p) => ({ ...p }));
+        if (this.simMonitors.length > 0) result.simMonitors = this.simMonitors.map((m) => ({ ...m }));
+        return result;
     }
 
     // Returns the label of the innermost group box whose rect strictly contains the center point of item, or null. Groups never annotate themselves.
@@ -268,6 +275,9 @@ class Circuit {
         const circuit = new Circuit(app, rawCircuit.label, rawCircuit.uid, items, rawCircuit.gridConfig, rawCircuit.portConfig, rawCircuit.lid ?? setLid, rawCircuit.visibleInLib ?? true);
         circuit.description = rawCircuit.description ?? '';
         circuit.exportName = rawCircuit.exportName ?? '';
+        circuit.pins = Array.isArray(rawCircuit.pins) ? [...rawCircuit.pins] : [];
+        circuit.simPins = Array.isArray(rawCircuit.simPins) ? rawCircuit.simPins.map((p) => ({ ...p })) : [];
+        circuit.simMonitors = Array.isArray(rawCircuit.simMonitors) ? rawCircuit.simMonitors.map((m) => ({ ...m })) : [];
         Wire.compact(circuit);
         app.circuits.add(circuit);
     }

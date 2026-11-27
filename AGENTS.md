@@ -28,6 +28,7 @@ Vanilla JS/HTML/CSS, no framework, no build step. Open `index.html` directly in 
 - `node util/circuit2txt.js <file.stc> <label> [--wires]` - print circuit items as a compact positional listing
 - `node util/merge.js <out.stc> <a.stc> <b.stc> ...` - merge .stc files (dedup by uid), e.g. combine a circuit with `res/libs/74SeriesLogic.stc` so all subcircuits resolve
 - `node util/simrun.js <file.stc> <label> --script=<script.js>` - compile a circuit and run a headless simulation scenario against it (drive ports/buttons, step ticks, read ports/probes/memories); see `--help`
+- `node util/stamp-gids.js <file.stc> ...` - rewrite .stc files so every item gets a persisted `gid` (needed for pins/monitors to survive reload); also re-sorts items and recomputes `_group` keys
 - `makedist.sh` - generate bundled html file
 
 ## Guidelines

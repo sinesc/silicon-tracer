@@ -47,6 +47,7 @@ class GridItem {
     serialize() {
         return {
             '#c': this.constructor.name,
+            gid: this.#gid,
         };
     }
 
@@ -87,14 +88,35 @@ class GridItem {
         }
         // set remaining properties
         if (!isError) {
+            if (typeof item.gid === 'string') {
+                GridItem.#adoptGID(instance, item.gid);
+            }
             for (const [ k, v ] of Object.entries(item)) {
-                // '#' keys are serialization internals, '_' keys are informational-only (e.g. '_group') and are ignored
-                if (k.slice(0, 1) !== '#' && k.slice(0, 1) !== '_') {
+                // '#' keys are serialization internals, '_' keys are informational-only (e.g. '_group') and are ignored.
+                // 'gid' is handled by #adoptGID, the 'gid' property is read-only.
+                if (k.slice(0, 1) !== '#' && k.slice(0, 1) !== '_' && k !== 'gid') {
                     instance[k] = v;
                 }
             }
         }
         return instance;
+    }
+
+    // Adopts a persisted gid for an unserialized item. Readable debug gids ('g<N>') also advance the
+    // generator counter so that newly created items cannot collide with loaded ones.
+    static #adoptGID(item, gid) {
+        assert.string(gid);
+        item.#gid = gid;
+        const match = /^g(\d+)$/.exec(gid);
+        if (match) {
+            GridItem.#DEBUG_GID = Math.max(GridItem.#DEBUG_GID, Number(match[1]) + 1);
+        }
+    }
+
+    // Assigns a fresh gid to the given item. Used on paste so that copies never share a gid with their source.
+    static resetGID(item) {
+        assert.class(GridItem, item);
+        item.#gid = GridItem.#generateGID(item.#app.config.debugCompileComments);
     }
 
     // Gets the net-state attribute string for the given netIds.
