@@ -914,6 +914,85 @@ test("getMemoryData / setMemoryData with packing", () => {
     assert(getVal(data2, 4) === 0xE, `addr 4 unaffected: expected 0xE, got 0x${getVal(data2, 4).toString(16)}`);
 });
 
+// Wires a declared memory's address/oe ports to constants and its data outputs to probes so it can compile.
+function wireMemoryPorts(sim, suffix, addressWidth, dataWidth) {
+    for (let i = 0; i < addressWidth; i++) {
+        sim.declareConst(0, '@ca' + i + '@0_0');
+        sim.declareNet(['q@ca' + i + '@0_0', 'a' + i + suffix]);
+    }
+    sim.declareConst(1, '@coe@0_0');
+    sim.declareNet(['q@coe@0_0', 'oe' + suffix]);
+    for (let i = 0; i < dataWidth; i++) {
+        sim.declareProbe('do' + i, '@pdo' + i + '@0_0');
+        sim.declareNet(['do' + i + suffix, 'input@pdo' + i + '@0_0']);
+    }
+}
+
+test("RAM random initial state fills its region", () => {
+    const sim = createSimulationWithBackend('js');
+    const suffix = '@ram0@0_0';
+    declareMemory(sim, 'ram', 3, 8, '', suffix, true, 'random');
+    wireMemoryPorts(sim, suffix, 3, 8);
+    sim.compile();
+
+    const data = sim.getMemoryData(0);
+    assert(data.length === 8, `expected 8 bytes, got ${data.length}`);
+    assert(data.some((b) => b !== 0), 'random RAM region should not be all zero');
+    assert(new Set(data).size > 1, 'random RAM region should contain differing values');
+});
+
+test("RAM random initial state packs values within a narrow data width", () => {
+    const sim = createSimulationWithBackend('js');
+    const suffix = '@ram0@0_0';
+    declareMemory(sim, 'ram', 3, 4, '', suffix, true, 'random'); // 8 entries of 4 bits -> 4 packed bytes
+    wireMemoryPorts(sim, suffix, 3, 4);
+    sim.compile();
+
+    const data = sim.getMemoryData(0);
+    assert(data.length === 4, `expected 4 bytes, got ${data.length}`);
+    const values = [];
+    for (let addr = 0; addr < 8; addr++) values.push((data[addr >> 1] >>> ((addr & 1) * 4)) & 0xF);
+    assert(values.some((v) => v !== 0), 'random RAM region should not be all zero');
+    assert(new Set(values).size > 1, 'random RAM region should contain differing values');
+});
+
+test("RAM random initial state re-randomizes on reset", () => {
+    const sim = createSimulationWithBackend('js');
+    const suffix = '@ram0@0_0';
+    declareMemory(sim, 'ram', 3, 8, '', suffix, true, 'random');
+    wireMemoryPorts(sim, suffix, 3, 8);
+    sim.compile();
+
+    sim.setMemoryData(0, makeU8(new Array(8).fill(0)));
+    assert(sim.getMemoryData(0).every((b) => b === 0), 'expected region to be zeroed');
+
+    sim.reset();
+    assert(sim.getMemoryData(0).some((b) => b !== 0), 'reset should fill the region with random data again');
+});
+
+test("RAM zero initial state is restored on reset", () => {
+    const sim = createSimulationWithBackend('js');
+    const suffix = '@ram0@0_0';
+    declareMemory(sim, 'ram', 3, 8, '', suffix, true, 'zero');
+    wireMemoryPorts(sim, suffix, 3, 8);
+    sim.compile();
+
+    sim.setMemoryData(0, makeU8('1122334455667788'));
+    assert(sim.getMemoryData(0).some((b) => b !== 0), 'expected region to hold the written data');
+
+    sim.reset();
+    assert(sim.getMemoryData(0).every((b) => b === 0), 'reset should restore all-zero contents');
+});
+
+test("RAM serializes its initial state, ROM serializes its data", () => {
+    const r = c._memorySerialization();
+    assert(r.ramRandom === 'random', `RAM should serialize the mode string, got ${r.ramRandom}`);
+    assert(r.ramRandomState === 'random', `RAM initialState getter: expected random, got ${r.ramRandomState}`);
+    assert(r.ramLegacyState === 'zero', `legacy RAM payload should be dropped to zero, got ${r.ramLegacyState}`);
+    assert(r.ramLegacySerialized === 'zero', `legacy RAM should serialize as zero, got ${r.ramLegacySerialized}`);
+    assert(r.romData === '4299', `ROM should still serialize its data, got ${r.romData}`);
+});
+
 test("ROM output enable controls tri-state output", () => {
     const sim = createSimulationWithBackend('js');
     const suffix = '@rom0@0_0';

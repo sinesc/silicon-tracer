@@ -62,7 +62,7 @@ class Application {
             probe: { rotation: 1, },
             segmentdisplay: { rotation: 0, color: 4 },
             rom: { rotation: 0, addressWidth: 4, dataWidth: 8 },
-            ram: { rotation: 0, addressWidth: 4, dataWidth: 8, combinedPorts: true },
+            ram: { rotation: 0, addressWidth: 4, dataWidth: 8, combinedPorts: true, initialState: 'zero' },
         },
         overlays: {},
     };
@@ -506,7 +506,7 @@ class Application {
                 ioMenu.createPinnableComponentButton((grid, x, y) => grid.addItem(new Button(this, x, y, defaults.button.rotation, 'toggle'), false), { '#c': 'Button', '#t': 'toggle' });
                 ioMenu.createPinnableComponentButton((grid, x, y) => grid.addItem(new Switch(this, x, y, defaults.switch.rotation, 'toggle'), false), { '#c': 'Switch', '#t': 'toggle' });
                 ioMenu.createPinnableComponentButton((grid, x, y) => grid.addItem(new Memory(this, x, y, defaults.rom.rotation, 'rom', defaults.rom.addressWidth, defaults.rom.dataWidth), false), { '#c': 'Memory', '#t': 'rom' });
-                ioMenu.createPinnableComponentButton((grid, x, y) => grid.addItem(new Memory(this, x, y, defaults.ram.rotation, 'ram', defaults.ram.addressWidth, defaults.ram.dataWidth, null, defaults.ram.combinedPorts), false), { '#c': 'Memory', '#t': 'ram' });
+                ioMenu.createPinnableComponentButton((grid, x, y) => grid.addItem(new Memory(this, x, y, defaults.ram.rotation, 'ram', defaults.ram.addressWidth, defaults.ram.dataWidth, defaults.ram.initialState, defaults.ram.combinedPorts), false), { '#c': 'Memory', '#t': 'ram' });
             });
 
             // add gates

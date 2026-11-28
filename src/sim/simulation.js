@@ -318,7 +318,8 @@ class Simulation {
     }
 
     // Declares a RAM/ROM component. dataWidth must be a power of 2 and <= BITS_PER_ELEMENT.
-    declareMemory(memType, addressWidth, dataWidth, initialData, suffix, writeBeforeRead = true) {
+    // initialState selects how a RAM region is filled at simulation start ('random' re-randomizes on every init).
+    declareMemory(memType, addressWidth, dataWidth, initialData, suffix, writeBeforeRead = true, initialState = 'zero') {
         assert.enum([ 'rom', 'ram' ], memType);
         assert.integer(addressWidth, false, 1, 24);
         assert.integer(dataWidth, false, 1, this.#backend.constructor.BITS_PER_ELEMENT);
@@ -326,6 +327,7 @@ class Simulation {
         assert.class(Uint8Array, initialData);
         assert.string(suffix);
         assert.bool(writeBeforeRead);
+        assert.enum([ 'zero', 'random' ], initialState);
         // unique batchType per memory instance to avoid batching
         const batchType = 'memory' + suffix;
         // address input ports
@@ -357,7 +359,7 @@ class Simulation {
         // register memory
         const id = this.#memories.length;
         const memory = {
-            id, memType, addressWidth, dataWidth, initialData, suffix, writeBeforeRead,
+            id, memType, addressWidth, dataWidth, initialData, suffix, writeBeforeRead, initialState,
             addressPortNames, dataOutPortNames, oePortName, dataInPortNames, wePortName,
             baseOffset: null, // assigned during memory layout
         };
@@ -801,11 +803,36 @@ class Simulation {
         return globalElementIndex;
     }
 
-    // Writes initial data into all declared memory regions.
+    // Writes initial data into all declared memory regions. RAM regions configured as 'random' are filled with
+    // random values; they are re-randomized on every init, so a restart starts a fresh random scenario.
     #initMemoryData() {
-        const bpe = this.#backend.constructor.BITS_PER_ELEMENT;
         for (const [ id, memory ] of pairs(this.#memories)) {
-            this.#memoryOp(id, memory.initialData);
+            if (memory.memType === 'ram' && memory.initialState === 'random') {
+                this.#randomMemory(id);
+            } else {
+                this.#memoryOp(id, memory.initialData); // RAM configured as 'zero' passes an empty array -> all entries 0
+            }
+        }
+    }
+
+    // Fills a declared memory region with random values, each masked to the memory's data width.
+    #randomMemory(id) {
+        const memory = this.#memories[id] ?? error('Unknown memory id');
+        const bpe = this.#backend.constructor.BITS_PER_ELEMENT;
+        const { dataWidth, addressWidth, baseOffset } = memory;
+        const valuesPerElement = bpe / dataWidth;
+        const totalEntries = 1 << addressWidth;
+        const elementsNeeded = Math.ceil(totalEntries / valuesPerElement);
+        const dataMask = dataWidth === 32 ? 0xFFFFFFFF : (1 << dataWidth) - 1;
+        const mem = this.#backend.mem;
+        for (let i = 0; i < elementsNeeded; i++) {
+            let elem = 0;
+            const baseAddr = i * valuesPerElement;
+            for (let j = 0; j < valuesPerElement && (baseAddr + j) < totalEntries; j++) {
+                // Math.random() * (dataMask + 1) is always < dataMask + 1, so the mask never truncates a full-width value
+                elem |= ((Math.random() * (dataMask + 1)) & dataMask) << (j * dataWidth);
+            }
+            mem[baseOffset + i] = elem >>> 0; // >>> 0 keeps the packed element unsigned for dataWidth 32
         }
     }
 

@@ -167,14 +167,30 @@ vm.runInContext(`
         };
     }
 
-    function declareMemory(sim, memType, addressWidth, dataWidth, initialData, suffix, writeBeforeRead = true) {
-        return sim.declareMemory(memType, addressWidth, dataWidth, Uint8Array.fromHex(initialData), suffix, writeBeforeRead);
+    function declareMemory(sim, memType, addressWidth, dataWidth, initialData, suffix, writeBeforeRead = true, initialState = 'zero') {
+        return sim.declareMemory(memType, addressWidth, dataWidth, Uint8Array.fromHex(initialData), suffix, writeBeforeRead, initialState);
     }
 
     // Creates a VM-realm Uint8Array from a hex string or plain Array of byte values.
     function makeU8(values) {
         if (typeof values === 'string') return Uint8Array.fromHex(values);
         return new Uint8Array(values);
+    }
+
+    // Returns plain data describing how Memory items serialize their initial contents (RAM: mode string,
+    // ROM: hex payload). Also checks that a legacy RAM hex payload is dropped to 'zero'.
+    function _memorySerialization() {
+        const app = new Application();
+        const ramRandom = new Memory(app, 0, 0, 0, 'ram', 4, 8, 'random');
+        const ramLegacy = new Memory(app, 0, 0, 0, 'ram', 4, 8, 'AABB'); // old save format: hex payload
+        const rom = new Memory(app, 0, 0, 0, 'rom', 1, 8, '4299');
+        return {
+            ramRandom: ramRandom.serialize()['#a'][6],
+            ramRandomState: ramRandom.initialState,
+            ramLegacyState: ramLegacy.initialState,
+            ramLegacySerialized: ramLegacy.serialize()['#a'][6],
+            romData: rom.serialize()['#a'][6],
+        };
     }
 
     // Builds a circuit with nested Group boxes and items inside/outside, serializes it and

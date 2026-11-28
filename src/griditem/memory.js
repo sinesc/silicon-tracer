@@ -5,21 +5,27 @@ class Memory extends SimulationComponent {
 
     static VALID_DATA_WIDTHS = [ 1, 2, 4, 8, 16, 32 ];
 
-    static #ROM_EDIT_DIALOG = [
+    static #BASE_EDIT_DIALOG = [
         { name: 'addressWidth', label: 'Address width (bits)', type: 'int', postCheck: (v, f) => isFinite(v) && v >= 1 && v <= 24 },
         { name: 'dataWidth', label: 'Data width (bits)', type: 'select', options: { 1: "1", 2: "2", 4: "4", 8: "8", 16: "16", 32: "32" }, apply: (v) => parseInt(v) },
+    ];
+    static #ROM_EDIT_DIALOG = [
+        ...Memory.#BASE_EDIT_DIALOG,
         { name: 'data', label: 'Initial data', type: 'textfile', extension: '.rom', apply: (txt) => Memory.decodeData(txt), restore: (a) => a.toHex(), filestatus: (d) => d === null ? '0 bytes' : `${Number.formatSI(d.length)} bytes` },
         ...Component.EDIT_DIALOG,
     ];
     static #RAM_EDIT_DIALOG = [
-        ...Memory.#ROM_EDIT_DIALOG,
+        ...Memory.#BASE_EDIT_DIALOG,
+        { name: 'initialState', label: 'Initial contents', type: 'select', options: { zero: 'Zero', random: 'Random data' } },
         { name: 'combinedPorts', label: 'Combined data ports', type: 'bool' },
+        ...Component.EDIT_DIALOG,
     ];
 
     #memType;
     #addressWidth;
     #dataWidth;
-    #data;
+    #data;          // ROM contents, empty for RAM
+    #initialState;  // 'zero' | 'random', RAM only
     #combinedPorts;
 
     constructor(app, x, y, rotation, memType, addressWidth, dataWidth, data = null, combinedPorts = true) {
@@ -27,8 +33,17 @@ class Memory extends SimulationComponent {
         assert.integer(addressWidth, false, 1, 24);
         assert.integer(dataWidth, false, 1, 32);
         assert((dataWidth & (dataWidth - 1)) === 0, `dataWidth must be a power of 2, got ${dataWidth}`);
-        data = String.isString(data) ? Uint8Array.fromHex(data) : (data === null ? new Uint8Array() : data);
-        assert.class(Uint8Array, data);
+        // RAM persists only the initial-state mode; anything else (incl. data payloads of old save files) means 'zero'.
+        let initialState, memData;
+        if (memType === 'ram') {
+            initialState = data === 'random' ? 'random' : 'zero';
+            memData = new Uint8Array();
+        } else {
+            data = String.isString(data) ? Uint8Array.fromHex(data) : (data === null ? new Uint8Array() : data);
+            assert.class(Uint8Array, data);
+            memData = data;
+            initialState = 'zero';
+        }
 
         const { left, right, top, bottom } = Memory.#generatePorts(memType, addressWidth, dataWidth, combinedPorts);
         const ioTypes = Memory.#generateIoTypes(memType, addressWidth, dataWidth);
@@ -39,7 +54,8 @@ class Memory extends SimulationComponent {
         this.#memType = memType;
         this.#addressWidth = addressWidth;
         this.#dataWidth = dataWidth;
-        this.#data = data;
+        this.#data = memData;
+        this.#initialState = initialState;
         this.#combinedPorts = combinedPorts;
         this.#relabelDataPorts();
     }
@@ -58,14 +74,15 @@ class Memory extends SimulationComponent {
     get addressWidth() { return this.#addressWidth; }
     get dataWidth() { return this.#dataWidth; }
     get data() { return this.#data; }
-    set data(value) { this.#data = value; }
+    get initialState() { return this.#initialState; }
     get combinedPorts() { return this.#combinedPorts; }
 
     // Serializes the object for writing to disk.
     serialize() {
         return {
             ...super.serialize(),
-            '#a': [ this.x, this.y, this.rotation, this.#memType, this.#addressWidth, this.#dataWidth, this.#data.toHex(), this.#combinedPorts ],
+            '#a': [ this.x, this.y, this.rotation, this.#memType, this.#addressWidth, this.#dataWidth,
+                this.#memType === 'ram' ? this.#initialState : this.#data.toHex(), this.#combinedPorts ],
         };
     }
 
@@ -73,7 +90,8 @@ class Memory extends SimulationComponent {
     link(grid) {
         super.link(grid);
         this.element.classList.add('memory');
-        this.setHoverMessage(this.inner, `<b>${this.typeLabel}</b>. <i>E</i> Edit, <i>SHIFT+E</i> Edit contents, ${Component.HOTKEYS}.`, { type: 'hover' });
+        const contentsHint = this.#memType === 'ram' ? '<i>SHIFT+E</i> Edit contents (while simulating)' : '<i>SHIFT+E</i> Edit contents';
+        this.setHoverMessage(this.inner, `<b>${this.typeLabel}</b>. <i>E</i> Edit, ${contentsHint}, ${Component.HOTKEYS}.`, { type: 'hover' });
     }
 
     // Handle hotkeys - add shift+e for hex edit
@@ -81,13 +99,22 @@ class Memory extends SimulationComponent {
         if (super.onHotkey(key, action, what)) return true;
         if (key === 'E' && action === 'down' && what.type === 'hover') {
             const sim = this.app.simulations.current?.engine;
-            const data = sim ? sim.getMemoryData(this.simIds[0]) : this.#data;
+            const simId = this.simIds[0];
+            const live = sim && simId !== undefined; // a freshly placed component is not part of the running simulation yet
+            if (this.#memType === 'ram' && !live) {
+                // RAM has no persisted contents to edit outside a simulation
+                this.app.setStatus('RAM contents are only editable while a simulation is running.');
+                return true;
+            }
+            const data = live ? sim.getMemoryData(simId) : this.#data;
             const success = await hexeditor('Edit memory', this.#dataWidth, data);
             if (success) {
-                if (sim) {
-                    sim.setMemoryData(this.simIds[0], data);
+                if (live) {
+                    sim.setMemoryData(simId, data);
                 }
-                this.#data = data;
+                if (this.#memType === 'rom') {
+                    this.#data = data;
+                }
                 this.grid.trackAction('Edit memory contents');
             }
             return true;
@@ -96,13 +123,13 @@ class Memory extends SimulationComponent {
 
     // Declare component simulation item.
     declare(sim, config, suffix) {
-        return sim.declareMemory(this.#memType, this.#addressWidth, this.#dataWidth, this.#data, suffix);
+        return sim.declareMemory(this.#memType, this.#addressWidth, this.#dataWidth, this.#data, suffix, true, this.#initialState);
     }
 
     // Handle edit hotkey.
     async onEdit() {
         const editDialog = this.#memType === 'ram' ? Memory.#RAM_EDIT_DIALOG : Memory.#ROM_EDIT_DIALOG;
-        const config = await dialog(`Configure ${this.typeLabel}`, editDialog, { data: this.#data, addressWidth: this.#addressWidth, dataWidth: this.#dataWidth, combinedPorts: this.#combinedPorts, rotation: this.rotation });
+        const config = await dialog(`Configure ${this.typeLabel}`, editDialog, { data: this.#data, initialState: this.#initialState, addressWidth: this.#addressWidth, dataWidth: this.#dataWidth, combinedPorts: this.#combinedPorts, rotation: this.rotation });
         if (config) {
             if (config._changed) {
                 const grid = this.grid;
@@ -112,7 +139,11 @@ class Memory extends SimulationComponent {
                 const shadowPorts = Memory.#generateShadowPorts(this.#memType, config.dataWidth, config.combinedPorts);
                 this.#dataWidth = config.dataWidth;
                 this.#combinedPorts = config.combinedPorts;
-                this.#data = config.data ?? new Uint8Array();
+                if (this.#memType === 'ram') {
+                    this.#initialState = config.initialState ?? 'zero';
+                } else {
+                    this.#data = config.data ?? new Uint8Array();
+                }
                 this.setPortsFromNames({ left, right, top, bottom }, 1, ioTypes, shadowPorts);
                 this.#relabelDataPorts();
                 this.#addressWidth = config.addressWidth;
@@ -126,6 +157,9 @@ class Memory extends SimulationComponent {
             this.app.config.placementDefaults[defaultsKey].dataWidth = config.dataWidth;
             this.app.config.placementDefaults[defaultsKey].combinedPorts = config.combinedPorts;
             this.app.config.placementDefaults[defaultsKey].rotation = config.rotation;
+            if (this.#memType === 'ram') {
+                this.app.config.placementDefaults.ram.initialState = config.initialState ?? 'zero';
+            }
         }
     }
 
@@ -209,7 +243,7 @@ class Memory extends SimulationComponent {
     // Returns { title, fields, data } for the edit dialog given a descriptor and defaults.
     static editDialogConfig(descriptor, defaults = {}) {
         const memType = descriptor['#t'];
-        const fields = (memType === 'ram' ? Memory.#RAM_EDIT_DIALOG : Memory.#ROM_EDIT_DIALOG).filter((f) => f.name !== 'data'); // skip data upload
+        const fields = (memType === 'ram' ? Memory.#RAM_EDIT_DIALOG : Memory.#ROM_EDIT_DIALOG).filter((f) => f.name !== 'data'); // skip ROM data upload
         return {
             title: `Configure ${memType?.toUpperCase() ?? 'memory'}`,
             fields,
@@ -217,6 +251,7 @@ class Memory extends SimulationComponent {
                 addressWidth: defaults.addressWidth ?? 4,
                 dataWidth: String(defaults.dataWidth ?? 8),
                 combinedPorts: defaults.combinedPorts ?? true,
+                initialState: defaults.initialState ?? 'zero',
                 rotation: defaults.rotation ?? 0,
             },
         };
@@ -257,7 +292,8 @@ class Memory extends SimulationComponent {
                 overrideDefaults.rotation ?? d.ram.rotation, 'ram',
                 overrideDefaults.addressWidth ?? d.ram.addressWidth,
                 overrideDefaults.dataWidth ?? d.ram.dataWidth,
-                [], overrideDefaults.combinedPorts ?? d.ram.combinedPorts
+                overrideDefaults.initialState ?? d.ram.initialState ?? 'zero',
+                overrideDefaults.combinedPorts ?? d.ram.combinedPorts
             ), false);
         }
         return null;
