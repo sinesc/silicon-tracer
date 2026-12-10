@@ -315,12 +315,70 @@ class NetList {
         return unions;
     }
 
+    // Identify bit extractors and collect their channel routing config from the q ports
+    static #identifyBitExtractors(nets) {
+        const extractors = {};
+        for (let i = 0; i < nets.length; i++) {
+            for (const port of nets[i].ports) {
+                if (port.type === 'bitextractor-d' || port.type === 'bitextractor-q') {
+                    const id = NetList.suffix(port.gid, port.instanceId);
+                    if (!extractors[id]) {
+                        extractors[id] = { d: null, q: null, channels: null };
+                    }
+                    if (port.type === 'bitextractor-d') {
+                        extractors[id].d = i;
+                    } else {
+                        extractors[id].q = i;
+                        extractors[id].channels = port.channels;
+                    }
+                }
+            }
+        }
+        return extractors;
+    }
+
+    // Sets net widths for bit extractors: d side at least as wide as the highest routed channel, q side as wide as the channel list
+    static #propagateBitExtractorWidth(nets, extractors) {
+        for (const e of Object.values(extractors)) {
+            if (e.channels === null) {
+                continue;
+            }
+            if (e.d !== null) {
+                let needed = 0;
+                for (const ch of e.channels) {
+                    needed = Math.max(needed, ch + 1);
+                }
+                if (needed > nets[e.d].numChannels) {
+                    nets[e.d].numChannels = needed;
+                }
+            }
+            if (e.q !== null && e.channels.length > nets[e.q].numChannels) {
+                nets[e.q].numChannels = e.channels.length;
+            }
+        }
+    }
+
+    // Unions q channels with their source channels on the d side into the given union-find
+    static #unionBitExtractors(extractors, unions, key) {
+        for (const e of Object.values(extractors)) {
+            if (e.d === null || e.q === null || e.channels === null) {
+                continue;
+            }
+            for (let j = 0; j < e.channels.length; j++) {
+                unions.union(key(e.q, j), key(e.d, e.channels[j]));
+            }
+        }
+    }
+
     // Splits channels of a net into individual nets.
     static #splitNetChannels(nets) {
         const splitters = NetList.#identifySplitters(nets);
+        const extractors = NetList.#identifyBitExtractors(nets);
         NetList.#propagateChannelWidth(nets, splitters);
+        NetList.#propagateBitExtractorWidth(nets, extractors);
         const key = (netIdx, ch) => `${netIdx}:${ch}`;
         const unions = NetList.#identifySplitterUnions(nets, splitters, key);
+        NetList.#unionBitExtractors(extractors, unions, key);
         // build new nets
         const newNetsMap = new Map();
         for (let i = 0; i < nets.length; i++) {
@@ -466,9 +524,10 @@ NetList.NetPort = class {
     numChannels;
     ioType;
     channel;
-    constructor(point, type, name, compareName, gid, instanceId, uid, numChannels, ioType, channel = 0) {
+    channels;
+    constructor(point, type, name, compareName, gid, instanceId, uid, numChannels, ioType, channel = 0, channels = null) {
         assert.class(Point, point);
-        assert.enum([ 'ascend', 'descend', 'n-to-1', '1-to-n', 'tunnel' ], type, true);
+        assert.enum([ 'ascend', 'descend', 'n-to-1', '1-to-n', 'tunnel', 'bitextractor-d', 'bitextractor-q' ], type, true);
         assert.string(name);
         assert.string(compareName); // TODO: add a random port id (like a gid)
         assert.string(gid);
@@ -477,6 +536,7 @@ NetList.NetPort = class {
         assert.integer(numChannels, true);
         assert.enum(['in', 'out'], ioType, true);
         assert.integer(channel);
+        assert.array(channels, true); // bitextractor-q ports only: d-channel index per q channel
         this.point = point;
         this.name = name;
         this.compareName = compareName;
@@ -487,6 +547,7 @@ NetList.NetPort = class {
         this.numChannels = numChannels;
         this.ioType = ioType;
         this.channel = channel;
+        this.channels = channels;
     }
     get uniqueName() {
         return this.name + NetList.suffix(this.gid, this.instanceId) + '_' + this.channel;

@@ -50,6 +50,7 @@ class Application {
             port: { rotation: 1, },
             tunnel: { rotation: 1, },
             splitter: { rotation: 0, numSplits: 8 },
+            bitextractor: { rotation: 0, channels: '0-7' },
             clock: { rotation: 0, frequency: 1, ticks: null },
             pull: { rotation: 1, },
             gate: { rotation: 0, numInputs: 2 },
@@ -489,6 +490,7 @@ class Application {
                 routingMenu.createPinnableComponentButton((grid, x, y) => grid.addItem(new Power(this, x, y, defaults.power?.rotation ?? 0, 'power'), false), { '#c': 'Power', '#t': 'power' });
                 routingMenu.createPinnableComponentButton((grid, x, y) => grid.addItem(new Probe(this, x, y, defaults.probe.rotation), false), { '#c': 'Probe' });
                 routingMenu.createPinnableComponentButton((grid, x, y) => grid.addItem(new Splitter(this, x, y, defaults.splitter.rotation, defaults.splitter.numSplits), false), { '#c': 'Splitter' });
+                routingMenu.createPinnableComponentButton(BitExtractor.fromDescriptor(this, { '#c': 'BitExtractor' }, { }), { '#c': 'BitExtractor' });
                 routingMenu.createPinnableComponentButton((grid, x, y) => grid.addItem(new TextLabel(this, x, y, defaults.textlabel.rotation), false), { '#c': 'TextLabel' });
                 routingMenu.createPinnableComponentButton(Group.fromDescriptor(this, { '#c': 'Group' }, { }), { '#c': 'Group' });
                 routingMenu.createPinnableComponentButton((grid, x, y) => grid.addItem(new Tunnel(this, x, y, defaults.tunnel.rotation), false), { '#c': 'Tunnel' });

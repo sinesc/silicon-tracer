@@ -456,8 +456,9 @@ class Circuit {
             for (const port of component.ports.filter((p) => allowUnnamedPorts || p.name !== '')) {
                 const { x, y } = port.coords(component.width, component.height, component.rotation);
                 const compareName = component instanceof Port || component instanceof Tunnel ? component.name : port.name;
-                const portType = type ?? (component instanceof Splitter ? (port.name === Splitter.SINGLE_PORT_NAME ? '1-to-n' : 'n-to-1') : null);
-                ports.push(new NetList.NetPort(new Point(x + component.x, y + component.y), portType, port.name, compareName, component.gid, instanceId, uid, port.numChannels, port.ioType));
+                const portType = type ?? (component instanceof Splitter ? (port.name === Splitter.SINGLE_PORT_NAME ? '1-to-n' : 'n-to-1') : (component instanceof BitExtractor ? (port.name === BitExtractor.OUTPUT_PORT_NAME ? 'bitextractor-q' : 'bitextractor-d') : null));
+                const channels = component instanceof BitExtractor && port.name === BitExtractor.OUTPUT_PORT_NAME ? component.channels : null;
+                ports.push(new NetList.NetPort(new Point(x + component.x, y + component.y), portType, port.name, compareName, component.gid, instanceId, uid, port.numChannels, port.ioType, 0, channels));
             }
         }
         return { wires, ports };

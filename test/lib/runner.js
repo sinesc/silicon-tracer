@@ -339,6 +339,28 @@ vm.runInContext(`
         circuit.addItem(new Group(app, 400, 200, 100, 100, 'Box'));
         return [ ...countParts(app, circuit).entries() ];
     }
+
+    // Builds a 4-way splitter whose single port is colocated with a bit extractor d port configured
+    // to route channels [0, 2], and returns the resulting netlist as plain data.
+    function _bitExtractorNets() {
+        const app = new Application();
+        const circuit = app.circuits.current;
+        circuit.clearItems();
+        const splitter = new Splitter(app, 100, 100, 0, 4);
+        circuit.addItem(splitter);
+        const be = new BitExtractor(app, 0, 0, 0, [ 0, 2 ]);
+        circuit.addItem(be);
+        // colocate the bit extractor d port with the splitter single port (colocated ports form one net);
+        // note the component constructors align x/y, so use the actual splitter position
+        const p = splitter.portByName('m').coords(splitter.width, splitter.height, splitter.rotation);
+        const dOff = be.portByName('d').coords(be.width, be.height, be.rotation);
+        be.x = splitter.x + p.x - dOff.x;
+        be.y = splitter.y + p.y - dOff.y;
+        const netList = NetList.identify(circuit);
+        return netList.nets.map((net) => ({
+            ports: net.ports.map((p) => [ p.name, p.channel ]),
+        }));
+    }
 `, context);
 
 let passed = 0;

@@ -80,6 +80,20 @@ test("parts overlay counting", () => {
     assert(parts.size === 8, `exactly the expected part groups, got ${[ ...parts.keys() ].join(', ')}`);
 });
 
+test("bit extractor netlist routing", () => {
+    const nets = c._bitExtractorNets();
+    const withPort = (name, channel) => nets.find((net) => net.ports.some(([ n, ch ]) => n === name && ch === channel));
+    assert(nets.length === 4, `bus split into one net per channel, q channels merged into bus channels, got ${nets.length}`);
+    const q0 = withPort('q', 0);
+    const q1 = withPort('q', 1);
+    assert(q0 !== undefined && q1 !== undefined, 'both q channels present');
+    assert(q0 !== q1, 'q channels end up in different nets');
+    const has = (net, name, channel) => net.ports.some(([ n, ch ]) => n === name && ch === channel);
+    assert(has(q0, 'd', 0) && has(q0, 'm', 0) && has(q0, 'n0', 0), 'q0 carries d channel 0');
+    assert(has(q1, 'd', 2) && has(q1, 'm', 2) && has(q1, 'n2', 0), 'q1 carries d channel 2');
+    assert(!nets.some((net) => has(net, 'd', 1) && has(net, 'q', 0)), 'unrouted d channels do not reach q');
+});
+
 console.log('\nSimulation tests:');
 
 test("reset functionality", () => {
