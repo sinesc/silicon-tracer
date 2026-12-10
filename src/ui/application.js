@@ -565,6 +565,7 @@ class Application {
                 if (enabled) {
                     this.config.singleStep = false;
                     this.simulations.select(this.circuits.current, this.config.autoCompile);
+                    this.history.record(); // starting a simulation via autostart changes the navigation state
                 }
                 simulationMenu.open(); // update menu
             });
@@ -622,6 +623,7 @@ class Application {
                 this.simulations.markDirty(null);
                 if (enabled) {
                     this.simulations.select(this.circuits.current, this.config.autoCompile);
+                    this.history.record(); // select() may have started a simulation
                 }
                 this.simulations.current?.updateMarks();
                 debuggerMenu.open();
@@ -632,6 +634,7 @@ class Application {
                 if (enabled) this.config.checkNetConflicts = true;
                 this.simulations.markDirty(null);
                 this.simulations.select(this.circuits.current, this.config.autoCompile);
+                this.history.record(); // select() may have started a simulation
                 debuggerMenu.open();
             });
             // Pause simulation when any break condition is met.

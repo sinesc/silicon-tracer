@@ -24,11 +24,20 @@ class NavigationHistory {
         history.pushState(this.#buildState(), '');
     }
 
-    // Pushes the current app state as a new browser history entry. No-op during history restoration.
+    // Pushes the current app state as a new browser history entry. No-op during history restoration
+    // or when the state is unchanged, so redundant record() calls never create no-op entries.
     record() {
         if (this.#navigating) return;
+        const state = this.#buildState();
+        const current = history.state;
+        if (current && current.sessionId === this.#sessionId
+                && current.circuitUid === state.circuitUid
+                && current.simulationUid === state.simulationUid
+                && current.instanceId === state.instanceId) {
+            return;
+        }
         this.#atSentinel = false;
-        history.pushState(this.#buildState(), '');
+        history.pushState(state, '');
     }
 
     // Handles browser back/forward navigation.

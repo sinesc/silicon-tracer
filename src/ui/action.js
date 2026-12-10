@@ -282,7 +282,7 @@ class Action {
         }
     }
 
-    // Stop the current simulation.
+    // Stop the current simulation and record navigation history.
     static stopSimulation(app) {
         assert.class(Application, app);
         const sim = app.simulations.current;
@@ -293,13 +293,15 @@ class Action {
         }
         app.simulations.select(null);
         app.circuits.select(app.grid.circuit.uid);
+        app.history.record();
     }
 
-    // Start a simulation rooted at the current grid circuit.
+    // Start a simulation rooted at the current grid circuit and record navigation history.
     static startSimulation(app) {
         assert.class(Application, app);
         app.config.singleStep = false;
         app.simulations.select(app.grid.circuit, true);
+        app.history.record();
     }
 
     // Set the simulation ticks-per-second limit via dialog.
