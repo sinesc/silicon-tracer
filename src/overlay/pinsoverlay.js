@@ -191,7 +191,9 @@ class PinsOverlay extends Overlay {
         node.onclick = (e) => {
             const unpin = e.target.closest('.pin-unpin');
             if (unpin) {
-                const entry = this.#rendered[Number(unpin.dataset.idx)];
+                const idx = Number(unpin.dataset.idx);
+                this.#setHovered(idx, false); // clear hover highlight, mouseout won't fire on the removed row
+                const entry = this.#rendered[idx];
                 if (entry) this.#unpin(entry);
                 return;
             }
